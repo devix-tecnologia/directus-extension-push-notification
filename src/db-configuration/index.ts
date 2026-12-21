@@ -12,6 +12,7 @@ import {
   uuidForeignKeyColumns,
   type RawKnex,
 } from "./migrate-m2o-uuid.js";
+import { isRelationRegistered } from "./registered-relations.js";
 
 /**
  * O tipo de `services` do SDK não é estruturalmente compatível com a interface
@@ -197,6 +198,7 @@ export default defineHook(
         knex: asMigrationKnex(database),
         services: asMigrationServices(services),
         schema: await getSchema({ database: database }),
+        getSchema: () => getSchema({ database: database }),
         logger,
       });
 
@@ -220,6 +222,13 @@ export default defineHook(
         });
 
         for (const relation of relations) {
+          if (isRelationRegistered(updatedSchema, relation)) {
+            logger.debug(
+              `[DB Configuration] Relation '${relation.collection}.${relation.field}' already exists`,
+            );
+            continue;
+          }
+
           try {
             logger.debug(
               `[DB Configuration] Creating relation '${relation.collection}.${relation.field}' -> ${relation.related_collection}`,

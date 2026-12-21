@@ -86,6 +86,7 @@ export interface DirectusServices {
 export interface MigrationContext extends ServiceContext {
   services: DirectusServices;
   logger: Logger;
+  getSchema?: () => Promise<unknown>;
 }
 
 const LOG_PREFIX = "[DB Configuration]";
@@ -195,9 +196,9 @@ function readRelationsPointingAtLegacy(knex: DirectusKnex) {
 
 async function repointOwnedRelations(
   relations: LegacyRelationRow[],
-  { knex, services, schema, logger }: MigrationContext,
+  { knex, services, schema, getSchema, logger }: MigrationContext,
 ) {
-  const service = new services.RelationsService({ knex, schema });
+  const schemaAfterDelete = getSchema ?? (async () => schema);
   const repointed: string[] = [];
   const failed: string[] = [];
 
@@ -205,8 +206,14 @@ async function repointOwnedRelations(
     const label = relationLabel(relation);
 
     try {
-      await service.deleteOne(relation.many_collection, relation.many_field);
-      await service.createOne(toRepointedRelation(relation));
+      await new services.RelationsService({ knex, schema }).deleteOne(
+        relation.many_collection,
+        relation.many_field,
+      );
+      await new services.RelationsService({
+        knex,
+        schema: await schemaAfterDelete(),
+      }).createOne(toRepointedRelation(relation));
       repointed.push(label);
 
       logger.info(
