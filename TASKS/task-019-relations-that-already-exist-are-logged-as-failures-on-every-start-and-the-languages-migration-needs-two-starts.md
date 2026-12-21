@@ -17,7 +17,7 @@ Measured on 2026-12-21 with 1.0.1 over a Postgres 13 database created by 0.4.6: 
 - [x] `src/db-configuration/registered-relations.ts`: `isRelationRegistered` consulta o schema lido antes do passo; a relação já registrada é pulada com um `debug` e não chega ao `createOne`
 - [x] `migrate-languages`: o contexto ganhou `getSchema`; a relação é recriada e a coleção `languages` é derrubada com o schema lido depois de cada alteração
 - [x] Validação sobre um banco Postgres 13 criado pela 0.4.6: primeira subida migra tudo sem erro, segunda subida não registra nada além de `Starting database configuration`
-- [ ] Publicar (merge na `main` → semantic-release)
+- [x] Publicar (merge na `main` → semantic-release): 1.0.2 no npm em 2026-12-21
 
 ## Notes
 
