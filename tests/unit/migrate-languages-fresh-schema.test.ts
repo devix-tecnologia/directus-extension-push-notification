@@ -39,9 +39,14 @@ function createKnex(tables: Record<string, Row[]>): DirectusKnex {
 
 function createServicesLikeDirectus() {
   const dropCollection = vi.fn().mockResolvedValue(undefined);
+  const schemasUsedToDrop: unknown[] = [];
 
   const services: DirectusServices = {
     CollectionsService: class {
+      constructor(context: ServiceContext) {
+        schemasUsedToDrop.push(context.schema);
+      }
+
       deleteOne = dropCollection;
     },
     RelationsService: class {
@@ -62,43 +67,49 @@ function createServicesLikeDirectus() {
     },
   };
 
-  return { services, dropCollection };
+  return { services, dropCollection, schemasUsedToDrop };
 }
+
+function createContext(services: DirectusServices) {
+  return {
+    knex: createKnex({
+      directus_collections: [
+        { collection: LEGACY_LANGUAGE_COLLECTION },
+        { collection: LANGUAGE_COLLECTION },
+      ],
+      directus_relations: [
+        {
+          many_collection: "user_notification_translations",
+          many_field: "languages_code",
+          one_collection: LEGACY_LANGUAGE_COLLECTION,
+          one_field: null,
+          junction_field: "user_notification_id",
+          sort_field: null,
+          one_deselect_action: "nullify",
+        },
+      ],
+      languages: [],
+      language: [],
+    }),
+    services,
+    schema: STALE_SCHEMA,
+    getSchema: async () => FRESH_SCHEMA,
+    logger: createLogger(),
+  };
+}
+
+const createLogger = (): Logger => ({
+  info: vi.fn(),
+  debug: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+});
 
 describe("migrateLegacyLanguageCollection, com o schema que o Directus guarda no serviço", () => {
   it("termina a migração na primeira subida, recriando a relação com o schema lido depois de apagá-la", async () => {
-    const logger: Logger = {
-      info: vi.fn(),
-      debug: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    };
+    const logger = createLogger();
     const { services, dropCollection } = createServicesLikeDirectus();
-    const context = {
-      knex: createKnex({
-        directus_collections: [
-          { collection: LEGACY_LANGUAGE_COLLECTION },
-          { collection: LANGUAGE_COLLECTION },
-        ],
-        directus_relations: [
-          {
-            many_collection: "user_notification_translations",
-            many_field: "languages_code",
-            one_collection: LEGACY_LANGUAGE_COLLECTION,
-            one_field: null,
-            junction_field: "user_notification_id",
-            sort_field: null,
-            one_deselect_action: "nullify",
-          },
-        ],
-        languages: [],
-        language: [],
-      }),
-      services,
-      schema: STALE_SCHEMA,
-      getSchema: async () => FRESH_SCHEMA,
-      logger,
-    };
+    const context = { ...createContext(services), logger };
 
     await expect(migrateLegacyLanguageCollection(context)).resolves.toEqual({
       status: "migrated",
@@ -109,5 +120,13 @@ describe("migrateLegacyLanguageCollection, com o schema que o Directus guarda no
     });
     expect(logger.error).not.toHaveBeenCalled();
     expect(dropCollection).toHaveBeenCalledWith(LEGACY_LANGUAGE_COLLECTION);
+  });
+
+  it("derruba a coleção legada com o schema em que a relação já aponta para language, para o Directus não apagar o campo da relação", async () => {
+    const { services, schemasUsedToDrop } = createServicesLikeDirectus();
+
+    await migrateLegacyLanguageCollection(createContext(services));
+
+    expect(schemasUsedToDrop).toEqual([FRESH_SCHEMA]);
   });
 });
