@@ -86,6 +86,7 @@ export interface DirectusServices {
 export interface MigrationContext extends ServiceContext {
   services: DirectusServices;
   logger: Logger;
+  getSchema?: () => Promise<unknown>;
 }
 
 const LOG_PREFIX = "[DB Configuration]";
@@ -98,6 +99,9 @@ const relationLabel = (relation: LegacyRelationRow) =>
 
 const isOwnedRelation = (relation: LegacyRelationRow) =>
   OWNED_LANGUAGE_RELATIONS.includes(relationLabel(relation));
+
+const currentSchema = ({ schema, getSchema }: MigrationContext) =>
+  getSchema ? getSchema() : Promise.resolve(schema);
 
 async function collectionExists(knex: DirectusKnex, collection: string) {
   const row = await knex<{ collection: string }>("directus_collections")
@@ -195,9 +199,9 @@ function readRelationsPointingAtLegacy(knex: DirectusKnex) {
 
 async function repointOwnedRelations(
   relations: LegacyRelationRow[],
-  { knex, services, schema, logger }: MigrationContext,
+  context: MigrationContext,
 ) {
-  const service = new services.RelationsService({ knex, schema });
+  const { knex, services, schema, logger } = context;
   const repointed: string[] = [];
   const failed: string[] = [];
 
@@ -205,8 +209,14 @@ async function repointOwnedRelations(
     const label = relationLabel(relation);
 
     try {
-      await service.deleteOne(relation.many_collection, relation.many_field);
-      await service.createOne(toRepointedRelation(relation));
+      await new services.RelationsService({ knex, schema }).deleteOne(
+        relation.many_collection,
+        relation.many_field,
+      );
+      await new services.RelationsService({
+        knex,
+        schema: await currentSchema(context),
+      }).createOne(toRepointedRelation(relation));
       repointed.push(label);
 
       logger.info(
@@ -223,13 +233,12 @@ async function repointOwnedRelations(
   return { repointed, failed };
 }
 
-async function dropLegacyCollection({
-  knex,
-  services,
-  schema,
-  logger,
-}: MigrationContext) {
-  const collections = new services.CollectionsService({ knex, schema });
+async function dropLegacyCollection(context: MigrationContext) {
+  const { knex, services, logger } = context;
+  const collections = new services.CollectionsService({
+    knex,
+    schema: await currentSchema(context),
+  });
 
   try {
     await collections.deleteOne(LEGACY_LANGUAGE_COLLECTION);
