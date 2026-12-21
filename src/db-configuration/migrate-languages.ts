@@ -100,6 +100,9 @@ const relationLabel = (relation: LegacyRelationRow) =>
 const isOwnedRelation = (relation: LegacyRelationRow) =>
   OWNED_LANGUAGE_RELATIONS.includes(relationLabel(relation));
 
+const currentSchema = ({ schema, getSchema }: MigrationContext) =>
+  getSchema ? getSchema() : Promise.resolve(schema);
+
 async function collectionExists(knex: DirectusKnex, collection: string) {
   const row = await knex<{ collection: string }>("directus_collections")
     .select("collection")
@@ -196,9 +199,9 @@ function readRelationsPointingAtLegacy(knex: DirectusKnex) {
 
 async function repointOwnedRelations(
   relations: LegacyRelationRow[],
-  { knex, services, schema, getSchema, logger }: MigrationContext,
+  context: MigrationContext,
 ) {
-  const schemaAfterDelete = getSchema ?? (async () => schema);
+  const { knex, services, schema, logger } = context;
   const repointed: string[] = [];
   const failed: string[] = [];
 
@@ -212,7 +215,7 @@ async function repointOwnedRelations(
       );
       await new services.RelationsService({
         knex,
-        schema: await schemaAfterDelete(),
+        schema: await currentSchema(context),
       }).createOne(toRepointedRelation(relation));
       repointed.push(label);
 
@@ -230,13 +233,12 @@ async function repointOwnedRelations(
   return { repointed, failed };
 }
 
-async function dropLegacyCollection({
-  knex,
-  services,
-  schema,
-  logger,
-}: MigrationContext) {
-  const collections = new services.CollectionsService({ knex, schema });
+async function dropLegacyCollection(context: MigrationContext) {
+  const { knex, services, logger } = context;
+  const collections = new services.CollectionsService({
+    knex,
+    schema: await currentSchema(context),
+  });
 
   try {
     await collections.deleteOne(LEGACY_LANGUAGE_COLLECTION);
